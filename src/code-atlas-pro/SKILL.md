@@ -19,10 +19,14 @@ Generate or refresh the atlas from a target repo:
 node /path/to/code-atlas-pro/scripts/generate-code-atlas.mjs --root . --out docs/code-atlas
 ```
 
+SQLite output requires the `sqlite3` CLI. Use `--no-sqlite` when it is unavailable.
+
 This writes:
 
 - `docs/code-atlas.json` for machine lookup.
 - `docs/code-atlas.md` for human browsing.
+- `docs/code-atlas.sqlite` for local querying and richer file/anchor indexes.
+- `docs/code-atlas.html` for offline click-through navigation and copyable Codex prompts.
 
 For validation outside the repo:
 
@@ -36,6 +40,14 @@ Install or refresh the AGENTS.md maintenance hook:
 node /path/to/code-atlas-pro/scripts/install-agents-hook.mjs --root . --out docs/code-atlas
 ```
 
+Output selection:
+
+```bash
+node /path/to/code-atlas-pro/scripts/generate-code-atlas.mjs --root . --out docs/code-atlas --format all
+node /path/to/code-atlas-pro/scripts/generate-code-atlas.mjs --root . --out docs/code-atlas --format json
+node /path/to/code-atlas-pro/scripts/generate-code-atlas.mjs --root . --out docs/code-atlas --no-html --no-sqlite
+```
+
 ## Generate Or Update
 
 1. Identify the target repo root.
@@ -45,6 +57,14 @@ node /path/to/code-atlas-pro/scripts/install-agents-hook.mjs --root . --out docs
 5. Report where the atlas was written and give 3-5 useful refs.
 
 Read `references/atlas-schema.md` only when exact JSON fields, override shape, or drift behavior matters.
+
+## Use SQLite Or HTML Atlas
+
+Use `docs/code-atlas.html` when the user wants to browse like a table of contents. It provides a static tree from chapter to entry to file to symbol/anchor and has Copy buttons that produce Codex-ready locator prompts.
+
+Use `docs/code-atlas.sqlite` when the user asks for precise lookup, search, or deeper inspection across files and anchors. Query it with `sqlite3` instead of reparsing Markdown. Treat SQLite as generated output, not the source of truth.
+
+Keep `docs/code-atlas.json` as the compatibility and machine exchange format, and `docs/code-atlas.md` as the compact human summary.
 
 ## Use Existing Atlas
 
@@ -68,6 +88,7 @@ Prefer product and capability structure over raw file-tree structure:
 - Data layer: Supabase schemas, migrations, RLS/policy files, generated database types, and database tests.
 - Docs: architecture notes, product docs, change timelines, and context docs.
 - UI anchors: exported symbols, `data-test` attributes, routes, slugs, and stable config keys.
+- SQLite/HTML detail anchors: file-level exported symbols, components, HTTP route methods, `data-test` attributes, and SQL table/function/policy/index/type names.
 
 For Next.js/Makerkit repos, treat app routes, navigation configs, `apps/web/lib/server/*`, `packages/features/*`, and Supabase schemas as high-signal chapters.
 

@@ -6,6 +6,14 @@ Code Atlas Pro 会把真实代码仓库生成一份可以长期使用的结构�
 
 默认文档是英文版：[README.md](README.md)。
 
+## v0.2.0 新增内容
+
+- 新增 `<out>.sqlite` 生成型 SQLite 索引。
+- 新增 `<out>.html` 离线 HTML Navigator。
+- 增加文件级颗粒度：exported symbols、route handler methods、`data-test` anchors、SQL objects。
+- HTML 中可以一键复制适合发给 Codex 的定位 prompt。
+- 保留 JSON 和 Markdown 输出兼容性。
+
 ## 为什么需要它
 
 大型项目里，Agent 能读文件，但用户和 Agent 经常缺少共同坐标系。  
@@ -26,6 +34,8 @@ DB.1.43  -> Drama production schema
 - 支持领域发现：`lib/server/*`、`packages/features/*`、runtime registry、共享 packages。
 - 支持 Supabase 映射：schemas、migrations、policies、tests、generated types。
 - 同时输出 Markdown 和 JSON：`docs/code-atlas.md`、`docs/code-atlas.json`。
+- 输出 SQLite 查询索引：`docs/code-atlas.sqlite`。
+- 输出离线 HTML Navigator：`docs/code-atlas.html`。
 - 支持 overrides：补充 label、alias、notes、files、anchors。
 - 支持安装 `AGENTS.md` 维护提醒，让后续 Agent 知道什么时候刷新 atlas。
 
@@ -48,6 +58,8 @@ ln -s ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro \
 
 ## 生成 Atlas
 
+SQLite 输出依赖系统里的 `sqlite3` CLI。如果当前环境没有，可以使用 `--no-sqlite` 或 `--format json|md|html`。
+
 在任意目标项目里运行：
 
 ```bash
@@ -60,6 +72,64 @@ node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/generate-code
 
 - `docs/code-atlas.md`：给人浏览。
 - `docs/code-atlas.json`：给 Agent 和工具解析。
+- `docs/code-atlas.sqlite`：给本地查询和更细颗粒度索引使用。
+- `docs/code-atlas.html`：给浏览器点击式定位使用。
+
+输出选择：
+
+```bash
+# 默认输出 JSON、Markdown、SQLite、HTML
+node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/generate-code-atlas.mjs \
+  --root . \
+  --out docs/code-atlas
+
+# 只输出 JSON
+node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/generate-code-atlas.mjs \
+  --root . \
+  --out docs/code-atlas \
+  --format json
+
+# 兼容模式：只输出 JSON + Markdown
+node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/generate-code-atlas.mjs \
+  --root . \
+  --out docs/code-atlas \
+  --no-html \
+  --no-sqlite
+```
+
+## 使用 HTML Navigator
+
+直接用浏览器打开 `docs/code-atlas.html`。它是静态文件，不需要后端服务。
+
+你可以：
+
+- 像目录一样展开 `C/R/D/DB/DOC`。
+- 从 entry 继续点到 file，再点到 symbol 或 anchor。
+- 搜索 ref、label、route、file、anchor。
+- 一键复制适合发给 Codex 的定位 prompt。
+
+示例复制内容：
+
+```text
+Use $code-atlas-pro to inspect R.2.5.12 (route:apps-web-app-home-account-projects, route: /home/[account]/projects), files: apps/web/app/home/[account]/projects/page.tsx, ...
+```
+
+## 查询 SQLite 索引
+
+SQLite 是生成型查询索引，不是唯一 source of truth。真正的 source of truth 仍然是代码仓库源码、scanner 逻辑和可选的 `docs/code-atlas.overrides.json`。
+
+常用查询：
+
+```bash
+sqlite3 docs/code-atlas.sqlite \
+  "select ref,label,route from entries where route like '%projects%';"
+
+sqlite3 docs/code-atlas.sqlite \
+  "select entry_id,anchor,anchor_kind,file_path,line from entry_anchors where anchor like '%project%';"
+
+sqlite3 docs/code-atlas.sqlite \
+  "select path,role,start_line,end_line from entry_files where entry_id='route:apps-web-app-home-account-projects';"
+```
 
 常用提示词：
 

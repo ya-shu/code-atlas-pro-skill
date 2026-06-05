@@ -12,6 +12,14 @@ Code Atlas Pro turns a real repository into a durable map that humans and agents
 
 > Looking for Chinese docs? See [README.zh-CN.md](README.zh-CN.md).
 
+## What's New In v0.2.0
+
+- Generated SQLite index at `<out>.sqlite`.
+- Offline HTML Navigator at `<out>.html`.
+- File-level details for exported symbols, route handler methods, `data-test` anchors, and SQL objects.
+- Copy buttons that produce Codex-ready locator prompts.
+- JSON and Markdown outputs remain compatible.
+
 ## Why This Exists
 
 AI coding agents are good at reading files, but large repositories still need shared coordinates. A request like "update the team projects page" becomes much sharper when both user and agent can point to:
@@ -31,6 +39,8 @@ The atlas is not a raw file tree. It groups a repository by product surfaces, ro
 - **Domain discovery** for `lib/server/*`, `packages/features/*`, runtime registries, and shared packages.
 - **Supabase-aware database mapping** for schemas, migrations, policies, tests, and generated types.
 - **Human + machine output** through `docs/code-atlas.md` and `docs/code-atlas.json`.
+- **SQLite query index** through `docs/code-atlas.sqlite`.
+- **Offline HTML Navigator** through `docs/code-atlas.html`.
 - **Override support** for labels, aliases, notes, files, and anchors.
 - **AGENTS.md maintenance hook** so future agents know when to refresh the atlas.
 
@@ -73,6 +83,8 @@ After that, `git pull` in this repository updates the skill your local Codex use
 
 ## Generate An Atlas
 
+SQLite output requires the `sqlite3` CLI. If it is not available, use `--no-sqlite` or `--format json|md|html`.
+
 From any target repository:
 
 ```bash
@@ -85,6 +97,64 @@ This writes:
 
 - `docs/code-atlas.md` for humans.
 - `docs/code-atlas.json` for agents and tools.
+- `docs/code-atlas.sqlite` for local queries.
+- `docs/code-atlas.html` for click-through browsing.
+
+Output selection:
+
+```bash
+# Default: JSON, Markdown, SQLite, and HTML
+node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/generate-code-atlas.mjs \
+  --root . \
+  --out docs/code-atlas
+
+# JSON only
+node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/generate-code-atlas.mjs \
+  --root . \
+  --out docs/code-atlas \
+  --format json
+
+# Compatibility mode: JSON + Markdown only
+node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/generate-code-atlas.mjs \
+  --root . \
+  --out docs/code-atlas \
+  --no-html \
+  --no-sqlite
+```
+
+## Browse With HTML Navigator
+
+Open `docs/code-atlas.html` directly in your browser. It is a static file with no server dependency.
+
+The navigator lets you:
+
+- Expand `C/R/D/DB/DOC` chapters like a table of contents.
+- Drill down from entry to file to symbol or anchor.
+- Search refs, labels, routes, file paths, and anchors.
+- Copy a Codex-ready locator prompt with one click.
+
+Example copied prompt:
+
+```text
+Use $code-atlas-pro to inspect R.2.5.12 (route:apps-web-app-home-account-projects, route: /home/[account]/projects), files: apps/web/app/home/[account]/projects/page.tsx, ...
+```
+
+## Query The SQLite Index
+
+SQLite is generated output, not the only source of truth. The source of truth remains the repository source files, scanner logic, and optional `docs/code-atlas.overrides.json`.
+
+Useful queries:
+
+```bash
+sqlite3 docs/code-atlas.sqlite \
+  "select ref,label,route from entries where route like '%projects%';"
+
+sqlite3 docs/code-atlas.sqlite \
+  "select entry_id,anchor,anchor_kind,file_path,line from entry_anchors where anchor like '%project%';"
+
+sqlite3 docs/code-atlas.sqlite \
+  "select path,role,start_line,end_line from entry_files where entry_id='route:apps-web-app-home-account-projects';"
+```
 
 Example prompts:
 

@@ -2,7 +2,7 @@
   "name": "code-atlas-pro",
   "displayName": "Code Atlas Pro",
   "description": "Repo-local, ref-addressable codebase maps for AI coding agents. Index routes, domains, packages, database schemas, docs, anchors, and stable refs.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "ya-shu",
   "license": "MIT",
   "repository": "https://github.com/ya-shu/code-atlas-pro-skill",
