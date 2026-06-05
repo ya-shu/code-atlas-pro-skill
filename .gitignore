@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+.tmp/
+tmp/
+coverage/
+dist/
+docs/code-atlas.md
+docs/code-atlas.json

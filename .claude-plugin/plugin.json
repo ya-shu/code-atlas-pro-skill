@@ -1,0 +1,21 @@
+{
+  "name": "code-atlas-pro",
+  "description": "Repo-local code atlas skill for AI coding assistants. Generates stable refs for routes, domains, services, feature packages, database schemas, docs, symbols, and data-test anchors. Actions: generate, update, expand refs, locate code, install AGENTS maintenance hook, resolve stale refs.",
+  "version": "0.1.0",
+  "author": {
+    "name": "ya-shu"
+  },
+  "license": "MIT",
+  "keywords": [
+    "code-atlas",
+    "repo-map",
+    "codebase",
+    "ai-agent",
+    "navigation",
+    "architecture",
+    "codex"
+  ],
+  "skills": [
+    "./src/code-atlas-pro"
+  ]
+}

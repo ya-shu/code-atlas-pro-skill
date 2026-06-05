@@ -1,0 +1,13 @@
+{
+  "name": "code-atlas-pro-skill",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "atlas:fixture": "node src/code-atlas-pro/scripts/generate-code-atlas.mjs --root tests/fixtures/basic-next-app --out .tmp/basic-next-app/code-atlas",
+    "test:smoke": "node scripts/smoke-test.mjs"
+  },
+  "engines": {
+    "node": ">=20.10.0"
+  }
+}

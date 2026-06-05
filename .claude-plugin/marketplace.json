@@ -1,0 +1,31 @@
+{
+  "name": "code-atlas-pro-skill",
+  "id": "code-atlas-pro-skill",
+  "owner": {
+    "name": "ya-shu"
+  },
+  "metadata": {
+    "description": "Ref-addressable codebase maps for AI coding agents",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "code-atlas-pro",
+      "source": "./",
+      "description": "Generate and maintain repo-local code atlases with stable references for routes, domains, packages, Supabase schemas, docs, and anchors.",
+      "version": "0.1.0",
+      "author": {
+        "name": "ya-shu"
+      },
+      "keywords": [
+        "code-atlas",
+        "repo-map",
+        "architecture",
+        "ai-agent",
+        "codex"
+      ],
+      "category": "developer-tools",
+      "strict": false
+    }
+  ]
+}
