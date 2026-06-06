@@ -25,8 +25,8 @@ This writes:
 
 - `docs/code-atlas.json` for machine lookup.
 - `docs/code-atlas.md` for human browsing.
-- `docs/code-atlas.sqlite` for local querying and richer file/anchor indexes.
-- `docs/code-atlas.html` for offline click-through navigation and copyable Codex prompts.
+- `docs/code-atlas.sqlite` for local querying, deep nodes, localized descriptions, and richer file/anchor indexes.
+- `docs/code-atlas.html` for offline click-through navigation, English/Chinese switching, and copyable Codex prompts.
 
 For validation outside the repo:
 
@@ -60,9 +60,9 @@ Read `references/atlas-schema.md` only when exact JSON fields, override shape, o
 
 ## Use SQLite Or HTML Atlas
 
-Use `docs/code-atlas.html` when the user wants to browse like a table of contents. It provides a static tree from chapter to entry to file to symbol/anchor and has Copy buttons that produce Codex-ready locator prompts.
+Use `docs/code-atlas.html` when the user wants to browse like a table of contents. It provides a static tree from chapter to entry to file to page/block/element/function nodes and anchors, supports English/Chinese switching, and has Copy buttons that produce Codex-ready locator prompts.
 
-Use `docs/code-atlas.sqlite` when the user asks for precise lookup, search, or deeper inspection across files and anchors. Query it with `sqlite3` instead of reparsing Markdown. Treat SQLite as generated output, not the source of truth.
+Use `docs/code-atlas.sqlite` when the user asks for precise lookup, search, or deeper inspection across files, anchors, UI elements, functions, and schema objects. Query `nodes`, `node_localizations`, and `nodes_fts` with `sqlite3` instead of reparsing Markdown. Treat SQLite as generated output, not the source of truth.
 
 Keep `docs/code-atlas.json` as the compatibility and machine exchange format, and `docs/code-atlas.md` as the compact human summary.
 
@@ -88,7 +88,8 @@ Prefer product and capability structure over raw file-tree structure:
 - Data layer: Supabase schemas, migrations, RLS/policy files, generated database types, and database tests.
 - Docs: architecture notes, product docs, change timelines, and context docs.
 - UI anchors: exported symbols, `data-test` attributes, routes, slugs, and stable config keys.
-- SQLite/HTML detail anchors: file-level exported symbols, components, HTTP route methods, `data-test` attributes, and SQL table/function/policy/index/type names.
+- SQLite/HTML deep nodes: route pages, React blocks, JSX elements, buttons/inputs/links/tables/dialogs, functions, service methods, loaders, server actions, route handlers, Supabase table/RPC references, and SQL table/function/policy/index/type names.
+- Localized descriptions: deterministic English and Chinese labels/descriptions with English fallback. Use `docs/code-atlas.overrides.json` for important product-specific wording.
 
 For Next.js/Makerkit repos, treat app routes, navigation configs, `apps/web/lib/server/*`, `packages/features/*`, and Supabase schemas as high-signal chapters.
 

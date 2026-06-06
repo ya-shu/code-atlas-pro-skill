@@ -1,7 +1,7 @@
 interface:
   display_name: "Code Atlas Pro"
-  short_description: "Map codebases into stable refs"
-  default_prompt: "Use $code-atlas-pro to generate or update a repo-local code atlas, then resolve code changes by stable references."
+  short_description: "Map codebases into deep stable refs"
+  default_prompt: "Use $code-atlas-pro to generate or update a repo-local code atlas with HTML/SQLite deep navigation, then resolve code changes by stable references."
 
 policy:
   allow_implicit_invocation: true

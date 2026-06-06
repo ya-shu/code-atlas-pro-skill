@@ -6,13 +6,13 @@ Code Atlas Pro 会把真实代码仓库生成一份可以长期使用的结构�
 
 默认文档是英文版：[README.md](README.md)。
 
-## v0.2.0 新增内容
+## v0.3.0 新增内容
 
-- 新增 `<out>.sqlite` 生成型 SQLite 索引。
-- 新增 `<out>.html` 离线 HTML Navigator。
-- 增加文件级颗粒度：exported symbols、route handler methods、`data-test` anchors、SQL objects。
-- HTML 中可以一键复制适合发给 Codex 的定位 prompt。
-- 保留 JSON 和 Markdown 输出兼容性。
+- HTML Navigator 支持 English / 中文切换。
+- 新增 deep nodes：route page、React block、UI element、后端函数/方法、Supabase 关系、SQL schema object。
+- SQLite 新增 `nodes`、`node_edges`、`node_localizations`、`nodes_fts`，用于更细颗粒度查询。
+- 用确定性规则生成英中文 label/description，缺失时 fallback 到 English。
+- Copy for Codex 会包含 node id、type、file、line、route/ref 和本地化描述。
 
 ## 为什么需要它
 
@@ -35,8 +35,9 @@ DB.1.43  -> Drama production schema
 - 支持 Supabase 映射：schemas、migrations、policies、tests、generated types。
 - 同时输出 Markdown 和 JSON：`docs/code-atlas.md`、`docs/code-atlas.json`。
 - 输出 SQLite 查询索引：`docs/code-atlas.sqlite`。
-- 输出离线 HTML Navigator：`docs/code-atlas.html`。
-- 支持 overrides：补充 label、alias、notes、files、anchors。
+- 输出离线 HTML Navigator：`docs/code-atlas.html`，支持 English / 中文切换。
+- 输出细粒度 deep nodes：页面、块、元素、函数、方法、表/RPC 引用、schema object。
+- 支持 overrides：补充 entry label、alias、notes、files、anchors，以及 node 的本地化描述。
 - 支持安装 `AGENTS.md` 维护提醒，让后续 Agent 知道什么时候刷新 atlas。
 
 ## 本地安装
@@ -104,14 +105,21 @@ node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/generate-code
 你可以：
 
 - 像目录一样展开 `C/R/D/DB/DOC`。
-- 从 entry 继续点到 file，再点到 symbol 或 anchor。
-- 搜索 ref、label、route、file、anchor。
-- 一键复制适合发给 Codex 的定位 prompt。
+- 在 English / 中文之间切换。
+- 从 entry 继续点到 file，再点到 page/block/element/function。
+- 搜索 ref、label、description、route、file、函数、元素、`data-test`、i18n key。
+- 一键复制本地化的 Codex 定位 prompt。
 
 示例复制内容：
 
 ```text
 Use $code-atlas-pro to inspect R.2.5.12 (route:apps-web-app-home-account-projects, route: /home/[account]/projects), files: apps/web/app/home/[account]/projects/page.tsx, ...
+```
+
+deep node 的复制内容会带上足够定位信息：
+
+```text
+使用 $code-atlas-pro 定位节点 create-project-button。id: node:..., type: element/button, file: apps/web/app/home/[account]/projects/_components/project-list.tsx:42, route: /home/[account]/projects, atlas ref: R.2.5.12, description: ...
 ```
 
 ## 查询 SQLite 索引
@@ -129,6 +137,12 @@ sqlite3 docs/code-atlas.sqlite \
 
 sqlite3 docs/code-atlas.sqlite \
   "select path,role,start_line,end_line from entry_files where entry_id='route:apps-web-app-home-account-projects';"
+
+sqlite3 docs/code-atlas.sqlite \
+  "select name,node_kind,node_type,file_path,line from nodes where node_kind in ('element','function') and name like '%project%';"
+
+sqlite3 docs/code-atlas.sqlite \
+  "select n.name,l.locale,l.description from nodes n join node_localizations l on l.node_id=n.id where n.data_test='create-project-button';"
 ```
 
 常用提示词：
@@ -170,9 +184,23 @@ node ~/Code/skills/code-atlas-pro-skill/src/code-atlas-pro/scripts/install-agent
       "aliases": ["project list", "团队项目"],
       "notes": "Primary project list surface."
     }
+  },
+  "nodes": {
+    "node:route-apps-web-app-home-account-projects-create-project-button": {
+      "label": {
+        "en": "Create Project Button",
+        "zh": "创建项目按钮"
+      },
+      "description": {
+        "en": "Primary action that opens project creation.",
+        "zh": "打开项目创建流程的主按钮。"
+      }
+    }
   }
 }
 ```
+
+node overrides 可以用生成后的 node id，也可以在开发 overrides 时用原始 node key。缺失语言会 fallback 到 English。
 
 ## 开发维护
 

@@ -12,13 +12,13 @@ Code Atlas Pro turns a real repository into a durable map that humans and agents
 
 > Looking for Chinese docs? See [README.zh-CN.md](README.zh-CN.md).
 
-## What's New In v0.2.0
+## What's New In v0.3.0
 
-- Generated SQLite index at `<out>.sqlite`.
-- Offline HTML Navigator at `<out>.html`.
-- File-level details for exported symbols, route handler methods, `data-test` anchors, and SQL objects.
-- Copy buttons that produce Codex-ready locator prompts.
-- JSON and Markdown outputs remain compatible.
+- English/Chinese language switching in the offline HTML Navigator.
+- Deep nodes for route pages, React blocks, UI elements, backend functions/methods, Supabase references, and SQL schema objects.
+- SQLite `nodes`, `node_edges`, `node_localizations`, and `nodes_fts` tables for fine-grained lookup.
+- Deterministic localized labels/descriptions with English fallback and node-level overrides.
+- Copy prompts now include node id, type, file, line, route/ref, and localized description.
 
 ## Why This Exists
 
@@ -40,8 +40,9 @@ The atlas is not a raw file tree. It groups a repository by product surfaces, ro
 - **Supabase-aware database mapping** for schemas, migrations, policies, tests, and generated types.
 - **Human + machine output** through `docs/code-atlas.md` and `docs/code-atlas.json`.
 - **SQLite query index** through `docs/code-atlas.sqlite`.
-- **Offline HTML Navigator** through `docs/code-atlas.html`.
-- **Override support** for labels, aliases, notes, files, and anchors.
+- **Offline HTML Navigator** through `docs/code-atlas.html`, with English/Chinese switching.
+- **Deep location nodes** for pages, blocks, elements, functions, methods, table/RPC references, and schema objects.
+- **Override support** for entry labels, aliases, notes, files, anchors, and localized node descriptions.
 - **AGENTS.md maintenance hook** so future agents know when to refresh the atlas.
 
 ## Repository Layout
@@ -129,14 +130,21 @@ Open `docs/code-atlas.html` directly in your browser. It is a static file with n
 The navigator lets you:
 
 - Expand `C/R/D/DB/DOC` chapters like a table of contents.
-- Drill down from entry to file to symbol or anchor.
-- Search refs, labels, routes, file paths, and anchors.
-- Copy a Codex-ready locator prompt with one click.
+- Switch between English and Chinese UI text.
+- Drill down from entry to file to page/block/element/function nodes.
+- Search refs, labels, descriptions, routes, file paths, functions, UI elements, `data-test`, and i18n keys.
+- Copy a localized Codex-ready locator prompt with one click.
 
 Example copied prompt:
 
 ```text
 Use $code-atlas-pro to inspect R.2.5.12 (route:apps-web-app-home-account-projects, route: /home/[account]/projects), files: apps/web/app/home/[account]/projects/page.tsx, ...
+```
+
+Deep-node copied prompts include enough context to jump straight to code:
+
+```text
+Use $code-atlas-pro to locate node create-project-button. id: node:..., type: element/button, file: apps/web/app/home/[account]/projects/_components/project-list.tsx:42, route: /home/[account]/projects, atlas ref: R.2.5.12, description: Button element create-project-button rendered with <Button>...
 ```
 
 ## Query The SQLite Index
@@ -154,6 +162,12 @@ sqlite3 docs/code-atlas.sqlite \
 
 sqlite3 docs/code-atlas.sqlite \
   "select path,role,start_line,end_line from entry_files where entry_id='route:apps-web-app-home-account-projects';"
+
+sqlite3 docs/code-atlas.sqlite \
+  "select name,node_kind,node_type,file_path,line from nodes where node_kind in ('element','function') and name like '%project%';"
+
+sqlite3 docs/code-atlas.sqlite \
+  "select n.name,l.locale,l.description from nodes n join node_localizations l on l.node_id=n.id where n.data_test='create-project-button';"
 ```
 
 Example prompts:
@@ -195,9 +209,23 @@ Create `docs/code-atlas.overrides.json` when automatic labels or notes need prod
       "aliases": ["project list", "团队项目"],
       "notes": "Primary project list surface."
     }
+  },
+  "nodes": {
+    "node:route-apps-web-app-home-account-projects-create-project-button": {
+      "label": {
+        "en": "Create Project Button",
+        "zh": "创建项目按钮"
+      },
+      "description": {
+        "en": "Primary action that opens project creation.",
+        "zh": "打开项目创建流程的主按钮。"
+      }
+    }
   }
 }
 ```
+
+Node overrides can be keyed by generated node id or by the raw node key found while developing overrides. Missing locales fall back to English.
 
 ## Development
 

@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const SKILL_NAME = 'code-atlas-pro';
-const SCHEMA_VERSION = 1;
-const SQLITE_SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
+const SQLITE_SCHEMA_VERSION = 2;
 const OUTPUT_FORMATS = new Set(['all', 'json', 'md', 'sqlite', 'html']);
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+const SUPPORTED_LOCALES = ['en', 'zh'];
+const DEFAULT_LOCALE = 'en';
 
 const IGNORE_DIRS = new Set([
   '.git',
@@ -39,6 +41,15 @@ const SOURCE_EXTENSIONS = new Set([
   '.yml',
 ]);
 
+const CODE_DETAIL_EXTENSIONS = new Set([
+  '.cjs',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.ts',
+  '.tsx',
+]);
+
 const ROUTE_SPECIAL_FILES = new Set([
   'default.tsx',
   'error.tsx',
@@ -50,6 +61,138 @@ const ROUTE_SPECIAL_FILES = new Set([
   'route.ts',
   'route.tsx',
   'template.tsx',
+]);
+
+const UI_LOCALES = {
+  en: {
+    title: 'Code Atlas Navigator',
+    searchPlaceholder: 'Search ref, route, file, function, element, data-test, i18n key, description',
+    copyCurrent: 'Copy Current',
+    language: 'Language',
+    noMatches: 'No matching atlas nodes.',
+    files: 'Files',
+    anchors: 'Anchors',
+    childNodes: 'Page / Block / Element / Function',
+    related: 'Related',
+    prompt: 'Codex Prompt',
+    copyForCodex: 'Copy for Codex',
+    copied: 'Copied',
+    fields: {
+      ref: 'Ref',
+      id: 'ID',
+      kind: 'Kind',
+      route: 'Route',
+      path: 'Path',
+      filePath: 'File',
+      line: 'Line',
+      type: 'Type',
+      name: 'Name',
+      parentId: 'Parent',
+      description: 'Description',
+      i18nKey: 'i18n key',
+    },
+  },
+  zh: {
+    title: '代码地图导航器',
+    searchPlaceholder: '搜索 ref、路由、文件、函数、元素、data-test、i18n key、描述',
+    copyCurrent: '复制当前',
+    language: '语言',
+    noMatches: '没有匹配的节点。',
+    files: '文件',
+    anchors: '锚点',
+    childNodes: '页面 / 块 / 元素 / 函数',
+    related: '关联',
+    prompt: 'Codex 定位提示',
+    copyForCodex: '复制给 Codex',
+    copied: '已复制',
+    fields: {
+      ref: '引用',
+      id: 'ID',
+      kind: '类型',
+      route: '路由',
+      path: '路径',
+      filePath: '文件',
+      line: '行号',
+      type: '节点类型',
+      name: '名称',
+      parentId: '父节点',
+      description: '描述',
+      i18nKey: 'i18n key',
+    },
+  },
+};
+
+const GLOSSARY_ZH = new Map([
+  ['project', '项目'],
+  ['projects', '项目'],
+  ['billing', '计费'],
+  ['account', '账户'],
+  ['team', '团队'],
+  ['user', '用户'],
+  ['users', '用户'],
+  ['member', '成员'],
+  ['members', '成员'],
+  ['workspace', '工作区'],
+  ['dashboard', '仪表盘'],
+  ['settings', '设置'],
+  ['create', '创建'],
+  ['delete', '删除'],
+  ['update', '更新'],
+  ['edit', '编辑'],
+  ['list', '列表'],
+  ['table', '表格'],
+  ['form', '表单'],
+  ['dialog', '对话框'],
+  ['button', '按钮'],
+  ['link', '链接'],
+  ['input', '输入框'],
+  ['loader', '加载器'],
+  ['service', '服务'],
+  ['repository', '仓储'],
+  ['route', '路由'],
+  ['page', '页面'],
+]);
+
+const BLOCK_TAGS = new Set([
+  'Card',
+  'CardContent',
+  'CardHeader',
+  'DataTable',
+  'Dialog',
+  'DialogContent',
+  'DropdownMenu',
+  'Form',
+  'PageBody',
+  'PageHeader',
+  'Section',
+  'Table',
+  'Tabs',
+  'Toolbar',
+  'main',
+  'section',
+  'form',
+  'table',
+]);
+
+const ELEMENT_TAGS = new Set([
+  'Button',
+  'Checkbox',
+  'DialogAction',
+  'DropdownMenuItem',
+  'Input',
+  'Link',
+  'MenuItem',
+  'RadioGroup',
+  'Select',
+  'Switch',
+  'Tab',
+  'TabsTrigger',
+  'Textarea',
+  'a',
+  'button',
+  'input',
+  'textarea',
+  'select',
 ]);
 
 main();
@@ -89,12 +232,12 @@ function main() {
     }
 
     if (requestedOutputs.has('sqlite')) {
-      writeSqliteAtlas(root, outputs.sqlite, atlas);
+      writeSqliteAtlas(root, outputs.sqlite, atlas, overrides);
       console.log(`[${SKILL_NAME}] wrote ${path.relative(root, outputs.sqlite)}`);
     }
 
     if (requestedOutputs.has('html')) {
-      fs.writeFileSync(outputs.html, renderHtmlNavigator(root, atlas));
+      fs.writeFileSync(outputs.html, renderHtmlNavigator(root, atlas, overrides));
       console.log(`[${SKILL_NAME}] wrote ${path.relative(root, outputs.html)}`);
     }
 
@@ -257,6 +400,10 @@ function buildAtlas(root, existingRefs, overrides) {
     generatedAt: new Date().toISOString(),
     root,
     generator: SKILL_NAME,
+    locales: {
+      default: DEFAULT_LOCALE,
+      supported: SUPPORTED_LOCALES,
+    },
     chapters,
   };
 }
@@ -793,12 +940,23 @@ function readOverrides(file) {
   const overrides = readJsonSafe(file);
 
   if (!overrides) {
-    return { entries: {} };
+    return { entries: {}, nodes: {}, glossary: {} };
   }
 
   if (!overrides.entries || typeof overrides.entries !== 'object') {
     throw new Error(`Invalid overrides file: ${file}`);
   }
+
+  if (overrides.nodes && typeof overrides.nodes !== 'object') {
+    throw new Error(`Invalid node overrides in file: ${file}`);
+  }
+
+  if (overrides.glossary && typeof overrides.glossary !== 'object') {
+    throw new Error(`Invalid glossary overrides in file: ${file}`);
+  }
+
+  overrides.nodes ??= {};
+  overrides.glossary ??= {};
 
   return overrides;
 }
@@ -960,12 +1118,12 @@ function escapeMarkdownPipes(value) {
   return String(value).replaceAll('|', '\\|');
 }
 
-function writeSqliteAtlas(root, sqlitePath, atlas) {
+function writeSqliteAtlas(root, sqlitePath, atlas, overrides) {
   assertSqliteAvailable();
   fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
   fs.rmSync(sqlitePath, { force: true });
   execFileSync('sqlite3', [sqlitePath], {
-    input: renderSqliteScript(root, atlas),
+    input: renderSqliteScript(root, atlas, overrides),
     maxBuffer: 50 * 1024 * 1024,
   });
 }
@@ -978,7 +1136,7 @@ function assertSqliteAvailable() {
   }
 }
 
-function renderSqliteScript(root, atlas) {
+function renderSqliteScript(root, atlas, overrides) {
   const resolveFile = createFileDetailResolver(root);
   const rows = flattenEntriesWithParents(atlas.chapters);
   const lines = [
@@ -990,7 +1148,11 @@ function renderSqliteScript(root, atlas) {
     'CREATE TABLE entry_anchors (entry_id TEXT NOT NULL, anchor TEXT NOT NULL, anchor_kind TEXT NOT NULL, file_path TEXT, line INTEGER, FOREIGN KEY(entry_id) REFERENCES entries(id) ON DELETE CASCADE);',
     'CREATE TABLE entry_aliases (entry_id TEXT NOT NULL, alias TEXT NOT NULL, PRIMARY KEY(entry_id, alias), FOREIGN KEY(entry_id) REFERENCES entries(id) ON DELETE CASCADE);',
     'CREATE TABLE entry_edges (from_entry_id TEXT NOT NULL, to_entry_id TEXT NOT NULL, edge_kind TEXT NOT NULL, PRIMARY KEY(from_entry_id, to_entry_id, edge_kind), FOREIGN KEY(from_entry_id) REFERENCES entries(id) ON DELETE CASCADE, FOREIGN KEY(to_entry_id) REFERENCES entries(id) ON DELETE CASCADE);',
+    'CREATE TABLE nodes (id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, parent_id TEXT, node_kind TEXT NOT NULL, node_type TEXT NOT NULL, name TEXT NOT NULL, file_path TEXT, line INTEGER, end_line INTEGER, route TEXT, symbol TEXT, data_test TEXT, i18n_key TEXT, metadata_json TEXT NOT NULL, rank INTEGER NOT NULL, FOREIGN KEY(entry_id) REFERENCES entries(id) ON DELETE CASCADE, FOREIGN KEY(parent_id) REFERENCES nodes(id) ON DELETE CASCADE);',
+    'CREATE TABLE node_edges (from_node_id TEXT NOT NULL, to_node_id TEXT NOT NULL, edge_kind TEXT NOT NULL, PRIMARY KEY(from_node_id, to_node_id, edge_kind), FOREIGN KEY(from_node_id) REFERENCES nodes(id) ON DELETE CASCADE, FOREIGN KEY(to_node_id) REFERENCES nodes(id) ON DELETE CASCADE);',
+    'CREATE TABLE node_localizations (node_id TEXT NOT NULL, locale TEXT NOT NULL, label TEXT NOT NULL, description TEXT NOT NULL, PRIMARY KEY(node_id, locale), FOREIGN KEY(node_id) REFERENCES nodes(id) ON DELETE CASCADE);',
     'CREATE VIRTUAL TABLE entries_fts USING fts5(entry_id UNINDEXED, ref, label, kind, route, notes, files, anchors);',
+    'CREATE VIRTUAL TABLE nodes_fts USING fts5(node_id UNINDEXED, entry_id UNINDEXED, node_kind, node_type, name, label, description, file_path, route, symbol, data_test, i18n_key);',
     insertSql('atlas_meta', {
       key: 'schema_version',
       value: String(SQLITE_SCHEMA_VERSION),
@@ -1011,6 +1173,14 @@ function renderSqliteScript(root, atlas) {
       key: 'root',
       value: atlas.root,
     }),
+    insertSql('atlas_meta', {
+      key: 'default_locale',
+      value: DEFAULT_LOCALE,
+    }),
+    insertSql('atlas_meta', {
+      key: 'supported_locales',
+      value: SUPPORTED_LOCALES.join(','),
+    }),
   ];
 
   for (const row of rows) {
@@ -1029,6 +1199,7 @@ function renderSqliteScript(root, atlas) {
   for (const row of rows) {
     const entry = row.entry;
     const detailedAnchors = [];
+    const deepNodes = [];
 
     for (const filePath of entry.files ?? []) {
       const detail = resolveFile(filePath);
@@ -1040,6 +1211,7 @@ function renderSqliteScript(root, atlas) {
         end_line: detail.lineCount || null,
       }));
       detailedAnchors.push(...detail.anchors);
+      deepNodes.push(...detail.nodes);
     }
 
     for (const anchor of mergeAnchorDetails(entry.anchors ?? [], detailedAnchors)) {
@@ -1077,6 +1249,66 @@ function renderSqliteScript(root, atlas) {
       files: (entry.files ?? []).join(' '),
       anchors: (entry.anchors ?? []).join(' '),
     }));
+
+    for (const node of finalizeEntryNodes(entry, deepNodes, overrides)) {
+      lines.push(insertSql('nodes', {
+        id: node.id,
+        entry_id: entry.id,
+        parent_id: node.parentId ?? null,
+        node_kind: node.kind,
+        node_type: node.type,
+        name: node.name,
+        file_path: node.filePath ?? null,
+        line: node.line ?? null,
+        end_line: node.endLine ?? null,
+        route: node.route ?? entry.route ?? null,
+        symbol: node.symbol ?? null,
+        data_test: node.dataTest ?? null,
+        i18n_key: node.i18nKey ?? null,
+        metadata_json: JSON.stringify(node.metadata ?? {}),
+        rank: node.rank,
+      }));
+
+      for (const locale of SUPPORTED_LOCALES) {
+        lines.push(insertSql('node_localizations', {
+          node_id: node.id,
+          locale,
+          label: localizedText(node.label, locale),
+          description: localizedText(node.description, locale),
+        }));
+      }
+
+      lines.push(insertSql('nodes_fts', {
+        node_id: node.id,
+        entry_id: entry.id,
+        node_kind: node.kind,
+        node_type: node.type,
+        name: node.name,
+        label: SUPPORTED_LOCALES.map((locale) => localizedText(node.label, locale)).join(' '),
+        description: SUPPORTED_LOCALES.map((locale) => localizedText(node.description, locale)).join(' '),
+        file_path: node.filePath ?? '',
+        route: node.route ?? entry.route ?? '',
+        symbol: node.symbol ?? '',
+        data_test: node.dataTest ?? '',
+        i18n_key: node.i18nKey ?? '',
+      }));
+
+      if (node.parentId) {
+        lines.push(insertSql('node_edges', {
+          from_node_id: node.parentId,
+          to_node_id: node.id,
+          edge_kind: 'contains',
+        }));
+      }
+
+      for (const relation of node.relations ?? []) {
+        lines.push(insertSql('node_edges', {
+          from_node_id: node.id,
+          to_node_id: relation.targetId,
+          edge_kind: relation.kind,
+        }));
+      }
+    }
   }
 
   lines.push(
@@ -1084,6 +1316,10 @@ function renderSqliteScript(root, atlas) {
     'CREATE INDEX idx_entries_parent ON entries(parent_id, rank);',
     'CREATE INDEX idx_entry_files_path ON entry_files(path);',
     'CREATE INDEX idx_entry_anchors_anchor ON entry_anchors(anchor);',
+    'CREATE INDEX idx_nodes_entry ON nodes(entry_id, rank);',
+    'CREATE INDEX idx_nodes_file ON nodes(file_path, line);',
+    'CREATE INDEX idx_nodes_kind ON nodes(node_kind, node_type);',
+    'CREATE INDEX idx_node_localizations_locale ON node_localizations(locale, label);',
     'COMMIT;',
   );
 
@@ -1109,8 +1345,8 @@ function sqlLiteral(value) {
   return `'${String(value).replaceAll("'", "''")}'`;
 }
 
-function renderHtmlNavigator(root, atlas) {
-  const data = buildNavigatorData(root, atlas);
+function renderHtmlNavigator(root, atlas, overrides) {
+  const data = buildNavigatorData(root, atlas, overrides);
   const json = JSON.stringify(data).replaceAll('</', '<\\/');
 
   return `<!doctype html>
@@ -1145,9 +1381,11 @@ function renderHtmlNavigator(root, atlas) {
     .list { display: grid; gap: 7px; margin: 10px 0; }
     code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #101828; color: #eef2ff; padding: 12px; border-radius: 8px; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .actions, .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .header-actions { margin-top: 0; }
     .copy { border: 1px solid var(--accent); color: #fff; background: var(--accent); border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; }
     .ghost { border: 1px solid var(--line); color: var(--text); background: var(--panel); border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; }
+    select { border: 1px solid var(--line); color: var(--text); background: var(--panel); border-radius: 8px; padding: 8px 10px; font: inherit; }
     mark { background: #fff3b0; padding: 0 2px; }
     .empty { color: var(--muted); padding: 10px 6px; }
     @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 48vh; } }
@@ -1156,10 +1394,17 @@ function renderHtmlNavigator(root, atlas) {
 <body>
   <header>
     <div>
-      <h1>Code Atlas Navigator</h1>
+      <h1 id="app-title">Code Atlas Navigator</h1>
       <div class="meta">${escapeHtml(data.root)} · ${escapeHtml(data.generatedAt)} · ${data.entryCount} entries</div>
     </div>
-    <button class="ghost" id="copy-current">Copy Current</button>
+    <div class="header-actions">
+      <label class="meta" for="language" id="language-label">Language</label>
+      <select id="language">
+        <option value="en">English</option>
+        <option value="zh">中文</option>
+      </select>
+      <button class="ghost" id="copy-current">Copy Current</button>
+    </div>
   </header>
   <main>
     <aside>
@@ -1177,7 +1422,12 @@ function renderHtmlNavigator(root, atlas) {
     const details = document.getElementById('details');
     const search = document.getElementById('search');
     const copyCurrent = document.getElementById('copy-current');
+    const language = document.getElementById('language');
+    const languageLabel = document.getElementById('language-label');
+    const appTitle = document.getElementById('app-title');
     const nodeById = new Map();
+    const defaultLocale = atlas.locales.default || 'en';
+    let locale = localStorage.getItem('code-atlas-locale') || defaultLocale;
     let currentNode = atlas.tree[0] || null;
 
     function indexNode(node) {
@@ -1185,14 +1435,47 @@ function renderHtmlNavigator(root, atlas) {
       for (const child of node.children || []) indexNode(child);
       for (const file of node.files || []) {
         nodeById.set(file.nodeId, file);
+        for (const deepNode of file.nodes || []) nodeById.set(deepNode.nodeId, deepNode);
         for (const anchor of file.anchors || []) nodeById.set(anchor.nodeId, anchor);
       }
     }
 
     for (const node of atlas.tree) indexNode(node);
 
+    function t(key) {
+      const parts = key.split('.');
+      let value = atlas.locales.ui[locale] || atlas.locales.ui[defaultLocale];
+      for (const part of parts) value = value?.[part];
+      if (value) return value;
+      value = atlas.locales.ui[defaultLocale];
+      for (const part of parts) value = value?.[part];
+      return value || key;
+    }
+
+    function local(value) {
+      if (!value) return '';
+      if (typeof value === 'string') return value;
+      return value[locale] || value[defaultLocale] || '';
+    }
+
     function nodeText(node) {
-      return [node.ref, node.id, node.label, node.kind, node.route, node.path, node.anchor, node.filePath, ...(node.aliases || [])].filter(Boolean).join(' ').toLowerCase();
+      return [
+        node.ref,
+        node.id,
+        local(node.label),
+        local(node.description),
+        node.kind,
+        node.nodeType,
+        node.name,
+        node.route,
+        node.path,
+        node.anchor,
+        node.filePath,
+        node.symbol,
+        node.dataTest,
+        node.i18nKey,
+        ...(node.aliases || []),
+      ].filter(Boolean).join(' ').toLowerCase();
     }
 
     function matches(node, query) {
@@ -1200,11 +1483,23 @@ function renderHtmlNavigator(root, atlas) {
       if (nodeText(node).includes(query)) return true;
       return (node.children || []).some((child) => matches(child, query))
         || (node.files || []).some((file) => matches(file, query))
+        || (node.nodes || []).some((deepNode) => matches(deepNode, query))
         || (node.anchors || []).some((anchor) => matches(anchor, query));
+    }
+
+    function applyLocale() {
+      language.value = locale;
+      document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+      document.title = t('title');
+      appTitle.textContent = t('title');
+      search.placeholder = t('searchPlaceholder');
+      copyCurrent.textContent = t('copyCurrent');
+      languageLabel.textContent = t('language');
     }
 
     function renderTree() {
       const query = search.value.trim().toLowerCase();
+      applyLocale();
       tree.innerHTML = '';
       const fragment = document.createDocumentFragment();
       let count = 0;
@@ -1217,7 +1512,7 @@ function renderHtmlNavigator(root, atlas) {
       if (count === 0) {
         const empty = document.createElement('div');
         empty.className = 'empty';
-        empty.textContent = 'No matching atlas nodes.';
+        empty.textContent = t('noMatches');
         fragment.appendChild(empty);
       }
       tree.appendChild(fragment);
@@ -1247,6 +1542,9 @@ function renderHtmlNavigator(root, atlas) {
       const summary = document.createElement('summary');
       summary.appendChild(nodeButton(file));
       wrapper.appendChild(summary);
+      for (const deepNode of file.nodes || []) {
+        if (matches(deepNode, query)) wrapper.appendChild(nodeButton(deepNode));
+      }
       for (const anchor of file.anchors || []) {
         if (matches(anchor, query)) wrapper.appendChild(nodeButton(anchor));
       }
@@ -1267,10 +1565,13 @@ function renderHtmlNavigator(root, atlas) {
 
     function labelHtml(node) {
       if (node.type === 'entry') {
-        return '<span class="ref">' + esc(node.ref || '') + '</span><span>' + esc(node.label) + '</span><span class="kind">' + esc(node.kind) + '</span>';
+        return '<span class="ref">' + esc(node.ref || '') + '</span><span>' + esc(local(node.label)) + '</span><span class="kind">' + esc(node.kind) + '</span>';
       }
       if (node.type === 'file') {
         return '<span class="kind">file</span><span class="path">' + esc(node.path) + '</span>';
+      }
+      if (node.type === 'deep-node') {
+        return '<span class="kind">' + esc(node.kind + '/' + node.nodeType) + '</span><span>' + esc(local(node.label) || node.name) + '</span>' + (node.line ? '<span class="kind">:' + esc(String(node.line)) + '</span>' : '');
       }
       return '<span class="kind">' + esc(node.kind) + '</span><span>' + esc(node.anchor) + '</span>' + (node.line ? '<span class="kind">:' + esc(String(node.line)) + '</span>' : '');
     }
@@ -1286,25 +1587,71 @@ function renderHtmlNavigator(root, atlas) {
     }
 
     function detailsHtml(node) {
-      const prompt = node.prompt || '';
+      const prompt = buildPrompt(node);
       const rows = [];
-      for (const key of ['ref', 'id', 'kind', 'route', 'path', 'anchor', 'filePath', 'line']) {
-        if (node[key]) rows.push('<div class="label">' + esc(key) + '</div><div>' + esc(String(node[key])) + '</div>');
+      const detailKeys = ['ref', 'id', 'kind', 'nodeType', 'name', 'route', 'path', 'anchor', 'filePath', 'line', 'dataTest', 'i18nKey', 'parentId'];
+      for (const key of detailKeys) {
+        if (node[key]) {
+          const fieldKey = key === 'nodeType' ? 'type' : key;
+          rows.push('<div class="label">' + esc(t('fields.' + fieldKey)) + '</div><div>' + esc(String(node[key])) + '</div>');
+        }
       }
-      const files = node.files?.length ? '<h3>Files</h3><div class="list">' + node.files.map((file) => '<code>' + esc(file.path) + '</code>').join('') + '</div>' : '';
-      const anchors = node.anchors?.length ? '<h3>Anchors</h3><div class="list">' + node.anchors.slice(0, 80).map((anchor) => '<code>' + esc(anchor.anchor) + ' · ' + esc(anchor.kind) + (anchor.line ? ':' + esc(String(anchor.line)) : '') + '</code>').join('') + '</div>' : '';
-      return '<h2>' + esc(node.label || node.path || node.anchor || 'Atlas Node') + '</h2>'
+      if (local(node.description)) {
+        rows.push('<div class="label">' + esc(t('fields.description')) + '</div><div>' + esc(local(node.description)) + '</div>');
+      }
+      const files = node.files?.length ? '<h3>' + esc(t('files')) + '</h3><div class="list">' + node.files.map((file) => '<code>' + esc(file.path) + '</code>').join('') + '</div>' : '';
+      const childNodes = node.nodes?.length ? '<h3>' + esc(t('childNodes')) + '</h3><div class="list">' + node.nodes.slice(0, 120).map((deepNode) => '<code>' + esc(deepNode.kind + '/' + deepNode.nodeType) + ' · ' + esc(local(deepNode.label) || deepNode.name) + (deepNode.line ? ':' + esc(String(deepNode.line)) : '') + '</code>').join('') + '</div>' : '';
+      const anchors = node.anchors?.length ? '<h3>' + esc(t('anchors')) + '</h3><div class="list">' + node.anchors.slice(0, 80).map((anchor) => '<code>' + esc(anchor.anchor) + ' · ' + esc(anchor.kind) + (anchor.line ? ':' + esc(String(anchor.line)) : '') + '</code>').join('') + '</div>' : '';
+      return '<h2>' + esc(local(node.label) || node.path || node.anchor || node.name || 'Atlas Node') + '</h2>'
         + '<div class="grid">' + rows.join('') + '</div>'
-        + files + anchors
-        + '<h3>Codex Prompt</h3><pre>' + esc(prompt) + '</pre>'
-        + '<div class="actions"><button class="copy" data-copy-prompt>Copy for Codex</button></div>';
+        + files + childNodes + anchors
+        + '<h3>' + esc(t('prompt')) + '</h3><pre>' + esc(prompt) + '</pre>'
+        + '<div class="actions"><button class="copy" data-copy-prompt>' + esc(t('copyForCodex')) + '</button></div>';
     }
 
     details.addEventListener('click', (event) => {
-      if (event.target.matches('[data-copy-prompt]')) copyText(currentNode?.prompt || '');
+      if (event.target.matches('[data-copy-prompt]')) copyText(buildPrompt(currentNode));
     });
-    copyCurrent.addEventListener('click', () => copyText(currentNode?.prompt || ''));
+    copyCurrent.addEventListener('click', () => copyText(buildPrompt(currentNode)));
     search.addEventListener('input', renderTree);
+    language.addEventListener('change', () => {
+      locale = language.value;
+      localStorage.setItem('code-atlas-locale', locale);
+      renderTree();
+      if (currentNode) selectNode(currentNode.nodeId);
+    });
+
+    function buildPrompt(node) {
+      if (!node) return '';
+      if (node.type === 'deep-node') {
+        const location = node.line ? node.filePath + ':' + node.line : node.filePath;
+        const bits = [
+          'id: ' + node.id,
+          'type: ' + node.kind + '/' + node.nodeType,
+          'file: ' + location,
+          node.route ? 'route: ' + node.route : '',
+          node.ref ? 'atlas ref: ' + node.ref : '',
+          local(node.description) ? 'description: ' + local(node.description) : '',
+        ].filter(Boolean).join(', ');
+        return locale === 'zh'
+          ? '使用 $code-atlas-pro 定位节点 ' + node.name + '。' + bits + '。'
+          : 'Use $code-atlas-pro to locate node ' + node.name + '. ' + bits + '.';
+      }
+      if (node.type === 'file') {
+        return locale === 'zh'
+          ? '使用 $code-atlas-pro 定位文件 ' + node.path + '。'
+          : 'Use $code-atlas-pro to inspect file ' + node.path + '.';
+      }
+      if (node.type === 'anchor') {
+        const location = node.line ? node.filePath + ':' + node.line : node.filePath;
+        return locale === 'zh'
+          ? '使用 $code-atlas-pro 定位 ' + node.anchor + '（' + node.kind + '），位置 ' + location + '。'
+          : 'Use $code-atlas-pro to inspect ' + node.anchor + ' (' + node.kind + ') in ' + location + '.';
+      }
+      return locale === 'zh'
+        ? '使用 $code-atlas-pro 定位 ' + node.ref + '（' + node.id + '）。'
+        : 'Use $code-atlas-pro to inspect ' + node.ref + ' (' + node.id + ').';
+    }
 
     async function copyText(text) {
       if (!text) return;
@@ -1336,7 +1683,7 @@ function renderHtmlNavigator(root, atlas) {
 `;
 }
 
-function buildNavigatorData(root, atlas) {
+function buildNavigatorData(root, atlas, overrides) {
   const resolveFile = createFileDetailResolver(root);
 
   return {
@@ -1344,65 +1691,134 @@ function buildNavigatorData(root, atlas) {
     generatedAt: atlas.generatedAt,
     root: atlas.root,
     generator: atlas.generator,
+    locales: {
+      default: DEFAULT_LOCALE,
+      supported: SUPPORTED_LOCALES,
+      ui: UI_LOCALES,
+    },
     entryCount: flattenEntries(atlas.chapters).length,
-    tree: atlas.chapters.map((entry) => toNavigatorEntry(entry, resolveFile)),
+    tree: atlas.chapters.map((entry) => toNavigatorEntry(entry, resolveFile, overrides)),
   };
 }
 
-function toNavigatorEntry(entry, resolveFile) {
+function toNavigatorEntry(entry, resolveFile, overrides) {
   return {
     type: 'entry',
     nodeId: `entry:${entry.id}`,
     id: entry.id,
     ref: entry.ref,
-    label: entry.label,
+    label: localizeLabel(entry.label),
+    description: localizeDescription('entry', entry.label, entry.notes ?? `${entry.kind} atlas entry.`),
     kind: entry.kind,
     route: entry.route ?? null,
     notes: entry.notes ?? null,
     aliases: entry.aliases ?? [],
-    prompt: promptForEntry(entry),
+    prompt: promptForEntry(entry, DEFAULT_LOCALE),
     files: (entry.files ?? []).map((filePath) => {
       const detail = resolveFile(filePath);
+      const nodes = finalizeEntryNodes(entry, detail.nodes, overrides)
+        .filter((node) => node.filePath === filePath)
+        .map((node) => toNavigatorDeepNode(entry, node));
 
       return {
         type: 'file',
         nodeId: `file:${entry.id}:${filePath}`,
-        label: filePath,
+        label: localizeLabel(filePath),
+        description: localizeDescription('file', filePath, `${fileRole(filePath)} file under ${entry.ref} (${entry.id}).`),
         path: filePath,
         role: fileRole(filePath),
         lineCount: detail.lineCount,
-        prompt: promptForFile(entry, filePath),
+        prompt: promptForFile(entry, filePath, DEFAULT_LOCALE),
+        nodes,
         anchors: detail.anchors.map((anchor, index) => ({
           type: 'anchor',
           nodeId: `anchor:${entry.id}:${filePath}:${index}`,
-          label: anchor.anchor,
+          label: localizeLabel(anchor.anchor),
+          description: localizeDescription('anchor', anchor.anchor, `${anchor.kind} anchor in ${anchor.filePath}.`),
           anchor: anchor.anchor,
           kind: anchor.kind,
           filePath: anchor.filePath,
           line: anchor.line,
-          prompt: promptForAnchor(entry, anchor),
+          prompt: promptForAnchor(entry, anchor, DEFAULT_LOCALE),
         })),
       };
     }),
-    children: (entry.children ?? []).map((child) => toNavigatorEntry(child, resolveFile)),
+    children: (entry.children ?? []).map((child) => toNavigatorEntry(child, resolveFile, overrides)),
   };
 }
 
-function promptForEntry(entry) {
+function toNavigatorDeepNode(entry, node) {
+  return {
+    type: 'deep-node',
+    nodeId: node.id,
+    id: node.id,
+    entryId: entry.id,
+    ref: entry.ref,
+    name: node.name,
+    label: node.label,
+    description: node.description,
+    kind: node.kind,
+    nodeType: node.type,
+    path: node.filePath,
+    filePath: node.filePath,
+    line: node.line,
+    route: node.route ?? entry.route ?? null,
+    symbol: node.symbol ?? null,
+    dataTest: node.dataTest ?? null,
+    i18nKey: node.i18nKey ?? null,
+    parentId: node.parentId ?? null,
+    metadata: node.metadata ?? {},
+    prompt: promptForDeepNode(entry, node, DEFAULT_LOCALE),
+  };
+}
+
+function promptForEntry(entry, locale = DEFAULT_LOCALE) {
   const files = (entry.files ?? []).slice(0, 6).join(', ');
   const route = entry.route ? `, route: ${entry.route}` : '';
+
+  if (locale === 'zh') {
+    return `使用 $code-atlas-pro 定位 ${entry.ref}（${entry.id}${route}），相关文件：${files || '无'}。`;
+  }
 
   return `Use $code-atlas-pro to inspect ${entry.ref} (${entry.id}${route}), files: ${files || 'none'}.`;
 }
 
-function promptForFile(entry, filePath) {
+function promptForFile(entry, filePath, locale = DEFAULT_LOCALE) {
+  if (locale === 'zh') {
+    return `使用 $code-atlas-pro 定位文件 ${filePath}，它属于 ${entry.ref}（${entry.id}）。`;
+  }
+
   return `Use $code-atlas-pro to inspect file ${filePath} under ${entry.ref} (${entry.id}).`;
 }
 
-function promptForAnchor(entry, anchor) {
+function promptForAnchor(entry, anchor, locale = DEFAULT_LOCALE) {
   const location = anchor.line ? `${anchor.filePath}:${anchor.line}` : anchor.filePath;
 
+  if (locale === 'zh') {
+    return `使用 $code-atlas-pro 定位 ${anchor.anchor}（${anchor.kind}），位置 ${location}，所属 ${entry.ref}（${entry.id}）。`;
+  }
+
   return `Use $code-atlas-pro to inspect ${anchor.anchor} (${anchor.kind}) in ${location} under ${entry.ref} (${entry.id}).`;
+}
+
+function promptForDeepNode(entry, node, locale = DEFAULT_LOCALE) {
+  const location = node.line ? `${node.filePath}:${node.line}` : node.filePath;
+  const route = node.route ?? entry.route;
+  const description = localizedText(node.description, locale);
+  const base = [
+    `id: ${node.id}`,
+    `type: ${node.kind}/${node.type}`,
+    `file: ${location}`,
+    route ? `route: ${route}` : null,
+    entry.ref ? `atlas ref: ${entry.ref}` : null,
+    description ? `description: ${description}` : null,
+  ].filter(Boolean).join(', ');
+
+  if (locale === 'zh') {
+    return `使用 $code-atlas-pro 定位节点 ${node.name}。${base}。`;
+  }
+
+  return `Use $code-atlas-pro to locate node ${node.name}. ${base}.`;
 }
 
 function flattenEntriesWithParents(entries, parentId = null, state = { rank: 0 }) {
@@ -1434,34 +1850,53 @@ function createFileDetailResolver(root) {
 
 function readFileDetail(root, absolutePath) {
   if (!fs.existsSync(absolutePath) || !fs.statSync(absolutePath).isFile() || fs.statSync(absolutePath).size > 900_000) {
-    return { lineCount: 0, anchors: [] };
+    return { lineCount: 0, anchors: [], nodes: [] };
   }
 
   if (!isSourceFile(absolutePath)) {
-    return { lineCount: 0, anchors: [] };
+    return { lineCount: 0, anchors: [], nodes: [] };
   }
 
   const text = fs.readFileSync(absolutePath, 'utf8');
   const relativePath = rel(root, absolutePath);
+  const extension = path.extname(absolutePath);
+  const detail = extension === '.sql'
+    ? extractDetailedSqlDetail(text, relativePath)
+    : CODE_DETAIL_EXTENSIONS.has(extension)
+      ? extractDetailedCodeDetail(text, relativePath, path.basename(absolutePath))
+      : { anchors: [], nodes: [] };
 
   return {
     lineCount: countLines(text),
-    anchors: path.extname(absolutePath) === '.sql'
-      ? extractDetailedSqlAnchors(text, relativePath)
-      : extractDetailedCodeAnchors(text, relativePath, path.basename(absolutePath)),
+    anchors: detail.anchors,
+    nodes: detail.nodes,
   };
 }
 
 function extractDetailedCodeAnchors(text, filePath, basename) {
+  return extractDetailedCodeDetail(text, filePath, basename).anchors;
+}
+
+function extractDetailedCodeDetail(text, filePath, basename) {
   const anchors = [];
+  const nodes = [];
+  const fileNode = inferFileNode(text, filePath, basename);
+
+  if (fileNode) {
+    nodes.push(fileNode);
+  }
+
   const patterns = [
     { kind: 'http-method', regex: /\bexport\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g },
     { kind: 'exported-function', regex: /\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g },
     { kind: 'exported-const', regex: /\bexport\s+const\s+([A-Za-z_$][\w$]*)/g },
     { kind: 'exported-class', regex: /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g },
+    { kind: 'local-function', regex: /\b(?:async\s+)?function\s+([a-z][A-Za-z0-9_$]*)/g },
+    { kind: 'local-const-function', regex: /\bconst\s+([a-z][A-Za-z0-9_$]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>/g },
     { kind: 'component', regex: /\bfunction\s+([A-Z][A-Za-z0-9_$]*)/g },
     { kind: 'component', regex: /\bconst\s+([A-Z][A-Za-z0-9_$]*)\s*=/g },
     { kind: 'class', regex: /\bclass\s+([A-Za-z_$][\w$]*)/g },
+    { kind: 'class-method', regex: /^\s*(?:async\s+)?([a-zA-Z_$][\w$]*)\s*\([^)]*\)\s*\{/gm },
     { kind: 'data-test', regex: /\bdata-test=["']([^"']+)["']/g },
     { kind: 'data-testid', regex: /\bdata-testid=["']([^"']+)["']/g },
   ];
@@ -1479,20 +1914,47 @@ function extractDetailedCodeAnchors(text, filePath, basename) {
         continue;
       }
 
+      if ((pattern.kind === 'local-function' || pattern.kind === 'local-const-function') && hasExportPrefix(text, match.index ?? 0)) {
+        continue;
+      }
+
       anchors.push({
         anchor,
         kind: pattern.kind,
         filePath,
         line: lineNumberAt(text, match.index ?? 0),
       });
+
+      if (isCodeNodeAnchor(pattern.kind, anchor, basename)) {
+        nodes.push(codeNodeFromAnchor({
+          anchor,
+          anchorKind: pattern.kind,
+          filePath,
+          basename,
+          text,
+          index: match.index ?? 0,
+          fileNode,
+        }));
+      }
     }
   }
 
-  return uniqueAnchorDetails(anchors).slice(0, 120);
+  nodes.push(...extractJsxNodes(text, filePath, fileNode));
+  nodes.push(...extractSupabaseRelationNodes(text, filePath, fileNode));
+
+  return {
+    anchors: uniqueAnchorDetails(anchors).slice(0, 160),
+    nodes: uniqueDeepNodes(nodes).slice(0, 260),
+  };
 }
 
 function extractDetailedSqlAnchors(text, filePath) {
+  return extractDetailedSqlDetail(text, filePath).anchors;
+}
+
+function extractDetailedSqlDetail(text, filePath) {
   const anchors = [];
+  const nodes = [];
   const patterns = [
     { kind: 'sql-table', regex: /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([a-zA-Z0-9_."-]+)/gi },
     { kind: 'sql-function', regex: /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."-]+)/gi },
@@ -1503,16 +1965,564 @@ function extractDetailedSqlAnchors(text, filePath) {
 
   for (const pattern of patterns) {
     for (const match of text.matchAll(pattern.regex)) {
+      const anchor = (match[1] ?? match[2] ?? '').trim();
+      const line = lineNumberAt(text, match.index ?? 0);
       anchors.push({
-        anchor: (match[1] ?? match[2] ?? '').trim(),
+        anchor,
         kind: pattern.kind,
         filePath,
-        line: lineNumberAt(text, match.index ?? 0),
+        line,
+      });
+      nodes.push({
+        key: `${filePath}:schema:${pattern.kind}:${anchor}:${line}`,
+        name: anchor,
+        kind: 'schema-object',
+        type: pattern.kind.replace(/^sql-/, ''),
+        filePath,
+        line,
+        symbol: anchor,
+        metadata: { sqlKind: pattern.kind },
+        label: localizeLabel(anchor),
+        description: localizeDescription('schema-object', anchor, `SQL ${pattern.kind.replace(/^sql-/, '')} declared in ${filePath}.`),
       });
     }
   }
 
-  return uniqueAnchorDetails(anchors).slice(0, 160);
+  return {
+    anchors: uniqueAnchorDetails(anchors).slice(0, 180),
+    nodes: uniqueDeepNodes(nodes).slice(0, 220),
+  };
+}
+
+function inferFileNode(text, filePath, basename) {
+  const routePath = routePathFromFilePath(filePath);
+  const defaultExport = text.match(/\bexport\s+default\s+function\s+([A-Za-z_$][\w$]*)/);
+  const firstComponent = text.match(/\bfunction\s+([A-Z][A-Za-z0-9_$]*)/);
+  const inferredName = defaultExport?.[1] ?? firstComponent?.[1] ?? titleFromFile(filePath);
+  let kind = null;
+  let type = fileRole(filePath);
+
+  if (basename === 'page.tsx') {
+    kind = 'page';
+    type = 'route-page';
+  } else if (basename === 'layout.tsx') {
+    kind = 'page';
+    type = 'route-layout';
+  } else if (/^route\.tsx?$/.test(basename)) {
+    kind = 'function';
+    type = 'api-route';
+  } else if (filePath.includes('/_components/') || /\.[jt]sx$/.test(filePath)) {
+    kind = 'block';
+    type = 'component-file';
+  }
+
+  if (!kind) {
+    return null;
+  }
+
+  return {
+    key: `${filePath}:file:${kind}:${basename}`,
+    name: inferredName,
+    kind,
+    type,
+    filePath,
+    line: 1,
+    route: routePath,
+    symbol: defaultExport?.[1] ?? firstComponent?.[1] ?? null,
+    metadata: { basename, fileRole: fileRole(filePath) },
+    label: localizeLabel(inferredName),
+    description: localizeDescription(kind, inferredName, describeFileNode(kind, type, filePath, routePath)),
+  };
+}
+
+function isCodeNodeAnchor(kind, anchor, basename) {
+  if (kind === 'data-test' || kind === 'data-testid') {
+    return false;
+  }
+
+  if (kind === 'http-method') {
+    return /^route\.tsx?$/.test(basename) && HTTP_METHODS.has(anchor);
+  }
+
+  if (kind === 'class-method') {
+    return !new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'describe', 'it', 'test']).has(anchor);
+  }
+
+  if (kind === 'exported-function' && /^[A-Z]/.test(anchor)) {
+    return false;
+  }
+
+  return true;
+}
+
+function codeNodeFromAnchor(input) {
+  const line = lineNumberAt(input.text, input.index);
+  const kind = inferCodeNodeKind(input.anchorKind, input.anchor, input.filePath, input.basename);
+  const type = inferCodeNodeType(input.anchorKind, input.anchor, input.filePath, input.text, input.index);
+  const relations = extractSupabaseRelations(extractNearbyBody(input.text, input.index));
+
+  return {
+    key: `${input.filePath}:code:${input.anchorKind}:${input.anchor}:${line}`,
+    parentKey: input.fileNode?.key ?? null,
+    name: input.anchor,
+    kind,
+    type,
+    filePath: input.filePath,
+    line,
+    route: routePathFromFilePath(input.filePath),
+    symbol: input.anchor,
+    metadata: {
+      anchorKind: input.anchorKind,
+      tables: relations.tables,
+      rpcs: relations.rpcs,
+    },
+    label: localizeLabel(input.anchor),
+    description: localizeDescription(kind, input.anchor, describeCodeNode(kind, type, input.anchor, input.filePath, relations)),
+  };
+}
+
+function inferCodeNodeKind(anchorKind, name, filePath, basename) {
+  if (anchorKind === 'http-method') {
+    return 'function';
+  }
+
+  if (anchorKind === 'component' || /^[A-Z]/.test(name) || filePath.endsWith('.tsx')) {
+    return 'block';
+  }
+
+  if (anchorKind === 'exported-class' || anchorKind === 'class') {
+    return 'function';
+  }
+
+  if (/^route\.tsx?$/.test(basename) || /server|service|repository|loader|actions?|route/i.test(filePath)) {
+    return 'function';
+  }
+
+  return 'function';
+}
+
+function inferCodeNodeType(anchorKind, name, filePath, text, index) {
+  if (anchorKind === 'http-method') {
+    return 'route-handler';
+  }
+
+  if (anchorKind === 'component' || /^[A-Z]/.test(name)) {
+    return 'component';
+  }
+
+  if (/loader/i.test(name) || /loader/i.test(filePath)) {
+    return 'loader';
+  }
+
+  if (/action/i.test(name) || /server-actions?/i.test(filePath) || nearbyText(text, index).includes('enhanceAction')) {
+    return 'server-action';
+  }
+
+  if (/repository|repo/i.test(name) || /repository/i.test(filePath)) {
+    return 'repository-function';
+  }
+
+  if (/service/i.test(name) || /service/i.test(filePath) || anchorKind === 'class-method') {
+    return anchorKind === 'class-method' ? 'service-method' : 'service-function';
+  }
+
+  if (anchorKind === 'exported-class' || anchorKind === 'class') {
+    return 'class';
+  }
+
+  return anchorKind.startsWith('exported') ? 'exported-function' : 'local-function';
+}
+
+function extractJsxNodes(text, filePath, fileNode) {
+  if (!/\.[jt]sx$/.test(filePath)) {
+    return [];
+  }
+
+  const nodes = [];
+  const pattern = /<([A-Za-z][A-Za-z0-9_.]*)\b([^<>]*?)(?:\/?>)/g;
+
+  for (const match of text.matchAll(pattern)) {
+    const tag = match[1];
+    const props = match[2] ?? '';
+
+    if (tag.startsWith('/') || ['Fragment', 'React.Fragment'].includes(tag)) {
+      continue;
+    }
+
+    const kind = inferJsxNodeKind(tag, props);
+
+    if (!kind) {
+      continue;
+    }
+
+    const line = lineNumberAt(text, match.index ?? 0);
+    const dataTest = attrValue(props, 'data-test') ?? attrValue(props, 'data-testid');
+    const role = attrValue(props, 'role');
+    const ariaLabel = attrValue(props, 'aria-label');
+    const nameAttr = attrValue(props, 'name');
+    const i18nKey = attrValue(props, 'i18nKey') ?? extractNearbyI18nKey(text, match.index ?? 0);
+    const labelSource = dataTest ?? ariaLabel ?? nameAttr ?? i18nKey ?? tag;
+    const type = inferJsxNodeType(tag, props, kind);
+
+    nodes.push({
+      key: `${filePath}:jsx:${kind}:${tag}:${labelSource}:${line}`,
+      parentKey: fileNode?.key ?? null,
+      name: labelSource,
+      kind,
+      type,
+      filePath,
+      line,
+      route: routePathFromFilePath(filePath),
+      symbol: /^[A-Z]/.test(tag) ? tag : null,
+      dataTest,
+      i18nKey,
+      metadata: {
+        tag,
+        role,
+        name: nameAttr,
+        ariaLabel,
+      },
+      label: localizeLabel(labelSource),
+      description: localizeDescription(kind, labelSource, describeJsxNode(kind, type, tag, labelSource, filePath)),
+    });
+  }
+
+  return nodes.slice(0, 180);
+}
+
+function inferJsxNodeKind(tag, props) {
+  if (ELEMENT_TAGS.has(tag) || /\b(type|onClick|href|name)=/.test(props)) {
+    return 'element';
+  }
+
+  if (BLOCK_TAGS.has(tag) || /^[A-Z]/.test(tag)) {
+    return 'block';
+  }
+
+  return null;
+}
+
+function inferJsxNodeType(tag, props, kind) {
+  const normalized = tag.split('.').pop();
+
+  if (tag === 'a' || normalized === 'Link' || /\bhref=/.test(props)) {
+    return 'link';
+  }
+
+  if (tag === 'button' || normalized === 'Button' || /\bonClick=/.test(props)) {
+    return 'button';
+  }
+
+  if (['input', 'Input'].includes(normalized)) {
+    return attrValue(props, 'type') ?? 'input';
+  }
+
+  if (['textarea', 'Textarea'].includes(normalized)) {
+    return 'textarea';
+  }
+
+  if (['select', 'Select'].includes(normalized)) {
+    return 'select';
+  }
+
+  if (/Dialog/i.test(normalized)) {
+    return 'dialog';
+  }
+
+  if (/Table/i.test(normalized)) {
+    return 'table';
+  }
+
+  if (/Tabs?/i.test(normalized)) {
+    return 'tabs';
+  }
+
+  if (/Form/i.test(normalized) || tag === 'form') {
+    return 'form';
+  }
+
+  if (/Card/i.test(normalized)) {
+    return 'card';
+  }
+
+  return kind === 'element' ? 'ui-element' : 'ui-block';
+}
+
+function extractSupabaseRelationNodes(text, filePath, fileNode) {
+  const nodes = [];
+  const patterns = [
+    { type: 'table-query', regex: /\.from\(\s*['"`]([^'"`]+)['"`]\s*\)/g },
+    { type: 'rpc-call', regex: /\.rpc\(\s*['"`]([^'"`]+)['"`]\s*/g },
+  ];
+
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern.regex)) {
+      const name = match[1];
+      const line = lineNumberAt(text, match.index ?? 0);
+      nodes.push({
+        key: `${filePath}:supabase:${pattern.type}:${name}:${line}`,
+        parentKey: fileNode?.key ?? null,
+        name,
+        kind: 'schema-object',
+        type: pattern.type,
+        filePath,
+        line,
+        symbol: name,
+        metadata: { source: 'supabase-client' },
+        label: localizeLabel(name),
+        description: localizeDescription('schema-object', name, `Supabase ${pattern.type} reference in ${filePath}.`),
+      });
+    }
+  }
+
+  return nodes.slice(0, 80);
+}
+
+function finalizeEntryNodes(entry, rawNodes, overrides) {
+  const nodes = [];
+  const keyToId = new Map();
+  let rank = 0;
+
+  for (const rawNode of rawNodes) {
+    const id = stableId('node', `${entry.id}:${rawNode.key}`);
+    keyToId.set(rawNode.key, id);
+  }
+
+  for (const rawNode of rawNodes) {
+    rank += 1;
+    const id = keyToId.get(rawNode.key);
+    const node = {
+      ...rawNode,
+      id,
+      entryId: entry.id,
+      parentId: rawNode.parentKey ? keyToId.get(rawNode.parentKey) ?? null : null,
+      rank,
+    };
+    applyNodeOverride(node, overrides);
+    nodes.push(node);
+  }
+
+  return nodes;
+}
+
+function applyNodeOverride(node, overrides) {
+  const override = overrides.nodes?.[node.id] ?? overrides.nodes?.[node.key];
+
+  if (!override) {
+    return;
+  }
+
+  node.label = mergeLocalized(node.label, override.label);
+  node.description = mergeLocalized(node.description, override.description);
+
+  if (typeof override.name === 'string' && override.name.trim()) {
+    node.name = override.name.trim();
+  }
+
+  if (typeof override.type === 'string' && override.type.trim()) {
+    node.type = override.type.trim();
+  }
+
+  if (override.metadata && typeof override.metadata === 'object') {
+    node.metadata = { ...(node.metadata ?? {}), ...override.metadata };
+  }
+}
+
+function localizeLabel(value) {
+  const en = humanizeIdentifier(value);
+
+  return {
+    en,
+    zh: translateIdentifierZh(value) || en,
+  };
+}
+
+function localizeDescription(kind, name, englishDescription) {
+  const readable = humanizeIdentifier(name);
+  const zhName = translateIdentifierZh(name) || readable;
+  const zhTemplates = {
+    page: `${zhName}页面，用于定位对应路由入口。`,
+    block: `${zhName}页面块或组件，用于定位界面区域。`,
+    element: `${zhName}界面元素，用于定位可交互控件或可见节点。`,
+    function: `${zhName}函数或方法，用于定位后端逻辑。`,
+    'schema-object': `${zhName}数据对象，用于定位数据库或 Supabase 关系。`,
+  };
+
+  return {
+    en: englishDescription,
+    zh: zhTemplates[kind] ?? englishDescription,
+  };
+}
+
+function mergeLocalized(current, override) {
+  if (!override) {
+    return current;
+  }
+
+  if (typeof override === 'string') {
+    return { ...current, en: override };
+  }
+
+  if (typeof override !== 'object') {
+    return current;
+  }
+
+  return {
+    ...current,
+    ...Object.fromEntries(Object.entries(override).filter(([, value]) => isNonEmptyString(value))),
+  };
+}
+
+function localizedText(localized, locale) {
+  if (typeof localized === 'string') {
+    return localized;
+  }
+
+  return localized?.[locale] || localized?.[DEFAULT_LOCALE] || '';
+}
+
+function describeFileNode(kind, type, filePath, routePath) {
+  const route = routePath ? ` for route ${routePath}` : '';
+
+  return `${titleCase(type)} ${kind} in ${filePath}${route}.`;
+}
+
+function describeCodeNode(kind, type, name, filePath, relations) {
+  const related = [
+    ...(relations.tables ?? []).map((table) => `table ${table}`),
+    ...(relations.rpcs ?? []).map((rpc) => `rpc ${rpc}`),
+  ];
+  const suffix = related.length ? ` Related: ${related.join(', ')}.` : '';
+
+  return `${titleCase(type)} ${kind} ${name} in ${filePath}.${suffix}`;
+}
+
+function describeJsxNode(kind, type, tag, name, filePath) {
+  return `${titleCase(type)} ${kind} ${name} rendered with <${tag}> in ${filePath}.`;
+}
+
+function extractSupabaseRelations(text) {
+  return {
+    tables: unique([...text.matchAll(/\.from\(\s*['"`]([^'"`]+)['"`]\s*\)/g)].map((match) => match[1])).slice(0, 12),
+    rpcs: unique([...text.matchAll(/\.rpc\(\s*['"`]([^'"`]+)['"`]\s*/g)].map((match) => match[1])).slice(0, 12),
+  };
+}
+
+function extractNearbyBody(text, index) {
+  const start = Math.max(0, index);
+  const nextDeclaration = text.slice(start + 1).search(/\n\s*(?:export\s+)?(?:async\s+)?(?:function|const|class)\s+/);
+  const end = nextDeclaration >= 0 ? start + 1 + nextDeclaration : Math.min(text.length, start + 5000);
+
+  return text.slice(start, end);
+}
+
+function nearbyText(text, index) {
+  return text.slice(Math.max(0, index - 250), Math.min(text.length, index + 500));
+}
+
+function attrValue(props, name) {
+  const escaped = escapeRegExp(name);
+  const quoted = props.match(new RegExp(`\\b${escaped}=["']([^"']+)["']`));
+
+  if (quoted) {
+    return quoted[1];
+  }
+
+  const expression = props.match(new RegExp(`\\b${escaped}=\\{["']([^"']+)["']\\}`));
+
+  return expression?.[1] ?? null;
+}
+
+function extractNearbyI18nKey(text, index) {
+  const nearby = text.slice(index, Math.min(text.length, index + 500));
+  const tCall = nearby.match(/\bt\(\s*['"`]([^'"`]+)['"`]\s*\)/);
+
+  if (tCall) {
+    return tCall[1];
+  }
+
+  const transKey = nearby.match(/\bi18nKey=["']([^"']+)["']/);
+
+  return transKey?.[1] ?? null;
+}
+
+function routePathFromFilePath(filePath) {
+  const normalized = toPosix(filePath);
+  const marker = '/app/';
+  let index = normalized.indexOf(marker);
+  let appRelativeFile = null;
+
+  if (index >= 0) {
+    appRelativeFile = normalized.slice(index + marker.length);
+  } else if (normalized.startsWith('app/')) {
+    appRelativeFile = normalized.slice('app/'.length);
+  }
+
+  if (!appRelativeFile) {
+    return null;
+  }
+
+  const appRelativeDir = path.dirname(appRelativeFile);
+  const routeSegments = appRelativeDir
+    .split(/[\\/]+/)
+    .filter(Boolean);
+  const privateIndex = routeSegments.findIndex((segment) => segment.startsWith('_'));
+  const appRelative = (privateIndex >= 0 ? routeSegments.slice(0, privateIndex) : routeSegments).join('/');
+
+  return routePathFromAppRelativeDir(appRelative === '.' ? '' : appRelative);
+}
+
+function hasExportPrefix(text, index) {
+  const lineStart = text.lastIndexOf('\n', Math.max(0, index - 1)) + 1;
+  const prefix = text.slice(lineStart, index);
+
+  return /\bexport\s+(?:async\s+)?$/.test(prefix);
+}
+
+function humanizeIdentifier(value) {
+  return String(value)
+    .replace(/^[.#]/, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_:/.-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^./, (char) => char.toUpperCase());
+}
+
+function translateIdentifierZh(value) {
+  const words = String(value)
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+  if (words.length === 0) {
+    return '';
+  }
+
+  const translated = words.map((word) => GLOSSARY_ZH.get(word) ?? word);
+
+  return translated.join('');
+}
+
+function uniqueDeepNodes(nodes) {
+  const seen = new Set();
+  const output = [];
+
+  for (const node of nodes) {
+    if (!node.name || !node.kind || !node.filePath) {
+      continue;
+    }
+
+    const key = node.key;
+
+    if (!seen.has(key)) {
+      seen.add(key);
+      output.push(node);
+    }
+  }
+
+  return output;
 }
 
 function mergeAnchorDetails(entryAnchors, detailedAnchors) {

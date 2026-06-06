@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Ref-addressable codebase maps for AI coding agents",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "plugins": [
     {
       "name": "code-atlas-pro",
       "source": "./",
-      "description": "Generate and maintain repo-local code atlases with stable references for routes, domains, packages, Supabase schemas, docs, and anchors.",
-      "version": "0.2.0",
+      "description": "Generate and maintain repo-local code atlases with stable references for routes, domains, packages, Supabase schemas, docs, localized deep nodes, UI elements, functions, and anchors.",
+      "version": "0.3.0",
       "author": {
         "name": "ya-shu"
       },

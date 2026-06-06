@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Added English/Chinese locale switching to the static HTML Navigator.
+- Added generated deep nodes for route pages, React blocks, UI elements, backend functions/methods, Supabase references, and SQL schema objects.
+- Added SQLite `nodes`, `node_edges`, `node_localizations`, and `nodes_fts` tables for page/block/element/function lookup.
+- Added deterministic English/Chinese label and description generation with fallback behavior.
+- Added node-level overrides for localized labels, descriptions, type, name, and metadata.
+- Expanded smoke coverage for localized HTML, deep SQLite nodes, element/function search, and Codex copy prompts.
+
 ## 0.2.0
 
 - Added generated SQLite index output at `<out>.sqlite`.
